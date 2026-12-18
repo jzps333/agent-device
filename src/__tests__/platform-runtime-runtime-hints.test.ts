@@ -364,6 +364,52 @@ for (const [name, createError] of [
   });
 }
 
+for (const [name, createError] of [
+  ['cancellation', createRequestCanceledError],
+  ['deadline', createRequestDeadlineError],
+] as const) {
+  test(`applyRuntimeHintValues passes a write ${name} through unchanged`, async () => {
+    const thrown = createError();
+    const device: DeviceInfo = {
+      platform: 'android',
+      id: 'emulator-5554',
+      name: 'Pixel',
+      kind: 'emulator',
+      target: 'mobile',
+      booted: true,
+    };
+    await withAndroidAdbProvider(
+      {
+        exec: async (args: readonly string[]) => {
+          const command = args.join(' ');
+          // The probe succeeds; the first write step throws.
+          if (/run-as com\.example\.demo mkdir\b/.test(command)) throw thrown;
+          const exitCode = /run-as com\.example\.demo id\b/.test(command) ? 0 : 1;
+          return { stdout: '', stderr: '', exitCode };
+        },
+      },
+      { serial: device.id },
+      async () => {
+        await assert.rejects(
+          applyRuntimeHintValues({
+            device,
+            appId: 'com.example.demo',
+            values: { metroHost: '10.0.0.10', metroPort: '8081' },
+          }),
+          (error: unknown) => {
+            assert.ok(error instanceof AppError);
+            assert.equal(error.message, thrown.message);
+            assert.equal(error.details?.reason, thrown.details?.reason);
+            assert.equal(error.details?.hint, thrown.details?.hint);
+            assert.equal(error.details?.phase, undefined);
+            return true;
+          },
+        );
+      },
+    );
+  });
+}
+
 for (const [name, partialStdout] of [
   ['without output', ''],
   ['with partial run-as denial output', 'run-as: package not debuggable: com.example.demo'],

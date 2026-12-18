@@ -167,7 +167,7 @@ async function writeAndroidDevPrefs(
   try {
     await writeAndroidDevPrefsFiles(device, packageName, files);
   } catch (error) {
-    throw androidRuntimeHintsError(error, packageName, 'write');
+    throw isTypedError(error) ? error : androidRuntimeHintsError(error, packageName, 'write');
   }
 }
 
@@ -189,6 +189,11 @@ async function assertAndroidAppSandboxAccessible(
 }
 
 /** A cancellation, deadline or other typed error keeps its own message and hint. */
+function isTypedError(error: unknown): error is AppError {
+  return error instanceof AppError && error.details?.reason !== undefined;
+}
+
+/** Only an adb failure without a reason becomes a probe error. */
 function isUntypedAdbFailure(error: unknown): error is AppError {
   return (
     error instanceof AppError &&
@@ -240,10 +245,7 @@ function androidRuntimeHintsError(
       ...(appErr.details ?? {}),
       package: packageName,
       cmd: 'adb',
-      // A write cancelled or past its deadline keeps its own reason.
-      reason:
-        appErr.details?.reason ??
-        (runAsDenied ? ANDROID_RUNTIME_HINTS_REASONS.runAsDenied.reason : reason),
+      reason: runAsDenied ? ANDROID_RUNTIME_HINTS_REASONS.runAsDenied.reason : reason,
       phase,
       hint: timedOut ? (appErr.details?.hint ?? hint) : runAsDenied ? ANDROID_RUN_AS_HINT : hint,
     },
